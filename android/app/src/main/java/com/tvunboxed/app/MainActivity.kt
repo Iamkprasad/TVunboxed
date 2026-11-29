@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
@@ -31,7 +33,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +67,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent)
         setContent {
-            TVunboxedTheme {
-                TVunboxedApp(vm)
+            var darkMode by remember { mutableStateOf<Boolean?>(null) }
+            TVunboxedTheme(darkMode) {
+                TVunboxedApp(vm) { darkMode = darkMode != true }
             }
         }
     }
@@ -101,7 +106,7 @@ private data class Dest(val route: String, val label: String, val icon: androidx
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TVunboxedApp(vm: MainViewModel) {
+private fun TVunboxedApp(vm: MainViewModel, onToggleTheme: () -> Unit) {
     val navController = rememberNavController()
     val state by vm.state.collectAsStateWithLifecycle()
     val backStack by navController.currentBackStackEntryAsState()
@@ -120,17 +125,35 @@ private fun TVunboxedApp(vm: MainViewModel) {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("TVunboxed")
-                        Text(
-                            "${state.device?.name ?: "No TV"} · ${if (state.connected) "connected" else "offline"}",
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Image(
+                            painterResource(R.drawable.ic_logo),
+                            contentDescription = "TVunboxed logo",
+                            Modifier.size(38.dp)
                         )
+                        androidx.compose.foundation.layout.Spacer(
+                            Modifier.width(10.dp)
+                        )
+                        Column {
+                            Text(
+                                "TVunboxed",
+                                style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "MIXTAPE EDITION",
+                                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 actions = {
+                    Button(onClick = { manualDialog = true }) {
+                        Text(if (state.connected) state.device?.name ?: "TV" else "Connect")
+                    }
                     IconButton(onClick = { vm.scan() }) { Icon(Icons.Filled.Refresh, "Scan") }
-                    Button(onClick = { manualDialog = true }) { Text("Connect") }
+                    IconButton(onClick = onToggleTheme) { Icon(Icons.Filled.Settings, "Toggle theme") }
                 }
             )
         },
