@@ -10,6 +10,7 @@ NOTES.md
 android/.gradle/
 android/local.properties
 android/app/build/
+android/receiver/build/
 android/build/
 android/.idea/
 *.iml

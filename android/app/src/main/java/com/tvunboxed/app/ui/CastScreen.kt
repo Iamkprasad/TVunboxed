@@ -27,14 +27,63 @@ fun CastScreen(vm: MainViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var url by remember { mutableStateOf("") }
     var position by remember { mutableStateOf("0") }
+    var receiverHost by remember(state.receiverHost) { mutableStateOf(state.receiverHost.ifBlank { state.device?.ip.orEmpty() }) }
+    var receiverPort by remember(state.receiverPort) { mutableStateOf(state.receiverPort.toString()) }
+    var receiverUrl by remember { mutableStateOf("") }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val name = uri.toString().substringAfterLast('/').ifBlank { "media" }
             vm.copyUriToFile(uri, name)?.let { vm.addToQueue(it) }
         }
     }
+    val pickReceiverMedia = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            val name = uri.toString().substringAfterLast('/').ifBlank { "media" }
+            vm.copyUriToFile(uri, name)?.let { vm.sendFileToReceiver(it) }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionCard("TVunboxed Receiver") {
+            Text("Send media to your own TV receiver APK (no vendor player needed).")
+            OutlinedTextField(
+                value = receiverHost,
+                onValueChange = { receiverHost = it },
+                label = { Text("Receiver IP") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = receiverPort,
+                onValueChange = { receiverPort = it.filter(Char::isDigit) },
+                label = { Text("Port") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.setReceiver(receiverHost, receiverPort.toIntOrNull() ?: 8765); vm.testReceiver() }) { Text("Test") }
+                Button(onClick = { vm.setReceiver(receiverHost, receiverPort.toIntOrNull() ?: 8765); vm.sendToReceiver(receiverUrl, "video", receiverUrl.substringAfterLast('/')) }) { Text("Send URL") }
+            }
+            OutlinedTextField(
+                value = receiverUrl,
+                onValueChange = { receiverUrl = it },
+                label = { Text("Media URL to receiver") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.setReceiver(receiverHost, receiverPort.toIntOrNull() ?: 8765); pickReceiverMedia.launch("video/*") }) { Text("Video") }
+                Button(onClick = { vm.setReceiver(receiverHost, receiverPort.toIntOrNull() ?: 8765); pickReceiverMedia.launch("image/*") }) { Text("Image") }
+                Button(onClick = { vm.setReceiver(receiverHost, receiverPort.toIntOrNull() ?: 8765); pickReceiverMedia.launch("audio/*") }) { Text("Audio") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Button(onClick = { vm.receiverResume() }) { Text("Play") }
+                Button(onClick = { vm.receiverPause() }) { Text("Pause") }
+                Button(onClick = { vm.receiverStop() }) { Text("Stop") }
+            }
+            if (state.receiverStatus.isNotBlank()) Text(state.receiverStatus)
+        }
+
         SectionCard("Send link to TV") {
             OutlinedTextField(
                 value = url,

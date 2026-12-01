@@ -11,6 +11,7 @@ import com.tvunboxed.app.core.Capability
 import com.tvunboxed.app.core.CapabilityProbe
 import com.tvunboxed.app.core.CapabilitySet
 import com.tvunboxed.app.core.CapabilityStatus
+import com.tvunboxed.app.core.ReceiverClient
 import com.tvunboxed.app.core.DavEntry
 import com.tvunboxed.app.core.DeviceStore
 import com.tvunboxed.app.core.Discovery
@@ -52,13 +53,18 @@ data class AppUiState(
     val tvFrame: ByteArray? = null,
     val diagnostics: String = "",
     val status: String = "Ready",
-    val busy: Boolean = false
+    val busy: Boolean = false,
+    val receiverHost: String = "",
+    val receiverPort: Int = 8765,
+    val receiverConnected: Boolean = false,
+    val receiverStatus: String = "",
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = DeviceStore(application)
     private var session: VendorSession? = null
     private val mediaServer = MediaServer()
+    private var receiver: ReceiverClient? = null
     private val http = OkHttpClient.Builder()
         .connectTimeout(3, TimeUnit.SECONDS)
         .callTimeout(8, TimeUnit.SECONDS)
@@ -270,6 +276,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (url.isBlank()) return setStatus("Enter a URL")
         store.addHistory(url)
         openLink(url)
+    }
+
+    fun setReceiver(host: String, port: Int) {
+        val h = host.trim()
+        _state.update { it.copy(receiverHost = h, receiverPort = port) }
+        receiver = if (h.isBlank()) null else ReceiverClient(h, port)
+    }
+
+    fun testReceiver() {
+        val client = receiver ?: return setStatus("Enter receiver IP first")
+        viewModelScope.launch {
+            _state.update { it.copy(receiverStatus = "Testing receiver…") }
+            val result = withContext(Dispatchers.IO) { runCatching { client.status() }.getOrNull() }
+            _state.update {
+                if (result?.optBoolean("ok") == true) {
+                    val name = result.optString("name", "Receiver")
+                    it.copy(receiverConnected = true, receiverStatus = "$name connected", status = "Receiver connected")
+                } else {
+                    it.copy(receiverConnected = false, receiverStatus = "Receiver unreachable", status = "Receiver unreachable")
+                }
+            }
+        }
+    }
+
+    fun sendToReceiver(url: String, type: String, title: String = url.substringAfterLast('/')) {
+        val client = receiver ?: return setStatus("Enter receiver IP first")
+        if (url.isBlank()) return setStatus("Enter a URL")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { client.play(url, type, title) }.getOrNull() }
+            if (result?.optBoolean("ok") == true) {
+                store.addHistory(url)
+                _state.update { it.copy(receiverConnected = true, receiverStatus = "Playing on receiver", status = "Sent to receiver") }
+            } else {
+                _state.update { it.copy(receiverConnected = false, receiverStatus = result?.optString("error") ?: "Receiver error", status = "Receiver send failed") }
+            }
+        }
+    }
+
+    fun sendFileToReceiver(file: File) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                if (!mediaServer.isAlive) {
+                    try { mediaServer.start(Protocol.DEFAULT_SHARE_PORT, false) } catch (_: Exception) {}
+                }
+            }
+            val url = withContext(Dispatchers.IO) { mediaServer.add(file) }
+            val mime = guessMime(file.name)
+            val type = when {
+                mime.startsWith("image/") -> "image"
+                mime.startsWith("audio/") -> "audio"
+                else -> "video"
+            }
+            val item = MediaQueueItem(file.name, url, mime)
+            _state.update { it.copy(queue = it.queue + item) }
+            sendToReceiver(url, type, file.name)
+        }
+    }
+
+    fun receiverPause() = receiverCommand { it.pause() }
+    fun receiverResume() = receiverCommand { it.resume() }
+    fun receiverStop() = receiverCommand { it.stop() }
+    fun receiverSeek(ms: Long) = receiverCommand { it.seek(ms) }
+
+    private fun receiverCommand(call: (ReceiverClient) -> org.json.JSONObject) {
+        val client = receiver ?: return setStatus("Enter receiver IP first")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { call(client) }.getOrNull() }
+            _state.update {
+                if (result?.optBoolean("ok") == true) it.copy(receiverConnected = true, receiverStatus = "Receiver command OK")
+                else it.copy(receiverConnected = false, receiverStatus = result?.optString("error") ?: "Receiver error")
+            }
+        }
     }
 
     fun copyUriToFile(uri: Uri, displayName: String): File? {
